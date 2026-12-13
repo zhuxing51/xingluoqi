@@ -140,6 +140,7 @@
   <p>六角星分成 <b>12 个三角形</b>：外圈 6 个尖角 U0–U5，中心 6 块 I0–I5。每个内块有 3 个共边邻居，每个尖角只有 1 个共边邻居。</p>
   <h3>开始</h3>
   <p>圈方占上方三个尖角（U0/U1/U2），叉方占对角三个（U3/U4/U5）。</p>
+  <p>先手逐局交替：第 1 局圈方先手，第 2 局叉方先手，第 3 局又是圈方，以此类推。</p>
   <h3>走法（每回合走一枚子）</h3>
   <ul>
     <li><b>相邻</b>：走到共边的三角形</li>
@@ -770,13 +771,15 @@
   }
 
   function startRound(resetScore) {
+    if (resetScore) { G.score = [0, 0]; G.round = 1; }
     G.board = X.initialBoard(G.counts[0], G.counts[1]);
-    G.turn = 1; G.sel = null; G.last = null; G.over = false; G.history = []; G.ban = {};
+    G.turn = (G.round % 2 === 1) ? 1 : 2;   // 每局交替先手：第 1 局圈先，第 2 局叉先…
+    G.sel = null; G.last = null; G.over = false; G.history = []; G.ban = {};
     G.passes = 0; G.result = null;
     G.thinking = false;
     $("overlay").classList.remove("show");
-    hint(G.mode === "pve" ? "你执圈，先手" : "点击自己的棋子");
-    if (resetScore) { G.score = [0, 0]; G.round = 1; }
+    hint("第 " + G.round + " 局 · " +
+      (G.mode === "pve" ? (G.turn === G.aiSide ? "AI 先手" : "你先手") : (G.turn === 1 ? "圈方先手" : "叉方先手")));
     advanceTurn();
   }
 
