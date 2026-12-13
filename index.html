@@ -517,10 +517,10 @@
   const isNet = () => !!NET.room;
   const isLocalhost = () => ["localhost", "127.0.0.1", "::1", ""].includes(location.hostname);
 
-  /* 免服务器联机（公共 MQTT 中转）：不需要任何服务器 */
+  /* 免服务器联机（ntfy.sh 公共中转）：不需要任何服务器 */
   const RL = {
-    mode: null, room: null, side: 0, ws: null, ver: 0, players: 0,
-    needPub: false, alive: false, lastRx: 0, pingTimer: null
+    mode: null, room: null, side: 0, es: null, ver: 0, players: 0, connected: false,
+    needPub: false, alive: false, lastRx: 0
   };
   const isRelay = () => !!RL.mode;
 
@@ -1005,62 +1005,37 @@
     netJoin(roomParam);
   }
 
-  /* ================= 免服务器联机（公共 MQTT 中转） ================= */
-  const RL_URL = "wss://broker.emqx.io:8084/mqtt";
+  /* ================= 免服务器联机（ntfy.sh 公共中转，走普通 HTTPS） ================= */
+  const RL_BASE = "https://ntfy.sh/";
   const RL_CHARS = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
-  const rlEnc = new TextEncoder(), rlDec = new TextDecoder();
-
-  const rlStr = s => { const b = rlEnc.encode(s); return [b.length >> 8, b.length & 255, ...b]; };
-  const rlVar = n => { const o = []; do { let d = n % 128; n = Math.floor(n / 128); if (n > 0) d |= 0x80; o.push(d); } while (n > 0); return o; };
-  const rlFrame = (t, body) => new Uint8Array([t, ...rlVar(body.length), ...body]);
-  const rlConnectPkt = id => rlFrame(0x10, [...rlStr("MQTT"), 4, 0x02, 0, 60, ...rlStr(id)]);
-  const rlSubPkt = (pid, topic) => rlFrame(0x82, [pid >> 8, pid & 255, ...rlStr(topic), 0]);
-  const rlPubPkt = (topic, txt) => rlFrame(0x30, [...rlStr(topic), ...rlEnc.encode(txt)]);
-
-  function rlParse(data) {
-    const u = new Uint8Array(data);
-    const type = u[0] >> 4;
-    let i = 1, len = 0, mul = 1, b;
-    do { b = u[i++]; len += (b & 127) * mul; mul *= 128; } while (b & 128);
-    if (type !== 3) return { type };
-    const body = u.subarray(i, i + len);
-    const tl = (body[0] << 8) | body[1];
-    return { type, payload: rlDec.decode(body.subarray(2 + tl)) };
-  }
-
-  const rlTopic = () => "xlq/" + RL.room;
+  const rlTopicName = () => "xlq" + (RL.room || "");
 
   function rlSend(obj) {
-    if (!RL.ws || RL.ws.readyState !== 1) return;
-    try { RL.ws.send(rlPubPkt(rlTopic(), JSON.stringify(obj))); } catch (e) {}
+    try {
+      fetch(RL_BASE + rlTopicName(), {
+        method: "POST",
+        headers: { "Content-Type": "text/plain" },
+        body: JSON.stringify(obj)
+      }).catch(() => {});
+    } catch (e) {}
   }
 
   function rlOpen(onReady) {
-    if (RL.ws) { try { RL.ws.close(); } catch (e) {} }
+    if (RL.es) { try { RL.es.close(); } catch (e) {} }
     RL.alive = true;
-    const ws = new WebSocket(RL_URL, "mqtt");
-    ws.binaryType = "arraybuffer";
-    RL.ws = ws;
-    const id = "xlq" + Math.random().toString(36).slice(2, 10);
-    ws.onopen = () => { try { ws.send(rlConnectPkt(id)); } catch (e) {} };
-    ws.onmessage = ev => {
-      const p = rlParse(ev.data);
-      if (p.type === 2) {
-        ws.send(rlSubPkt(1, rlTopic()));
-        setTimeout(() => onReady && onReady(), 250);
-      } else if (p.type === 3) {
-        try { rlHandle(JSON.parse(p.payload)); } catch (e) {}
-      }
+    const es = new EventSource(RL_BASE + rlTopicName() + "/sse");
+    RL.es = es;
+    es.onopen = () => { RL.connected = true; onReady && onReady(); };
+    es.onmessage = ev => {
+      try {
+        const o = JSON.parse(ev.data);
+        if (o && o.event === "message" && o.message) rlHandle(JSON.parse(o.message));
+      } catch (e) {}
     };
-    ws.onclose = () => {
-      if (!RL.alive || !RL.mode) return;
-      rlInfo("连接断开，正在重连…");
-      setTimeout(() => { if (RL.alive && RL.mode) rlOpen(() => { rlSend({ t: "join", side: RL.side }); }); }, 1800);
+    es.onerror = () => {
+      RL.connected = false;
+      if (RL.alive && RL.mode) rlInfo("中转连接中断，正在自动重连…");
     };
-    clearInterval(RL.pingTimer);
-    RL.pingTimer = setInterval(() => {
-      if (RL.ws && RL.ws.readyState === 1) { try { RL.ws.send(new Uint8Array([0xC0, 0])); } catch (e) {} }
-    }, 25000);
   }
 
   function rlSnap() {
@@ -1079,6 +1054,7 @@
   function rlInfo(text) {
     if (text) { $("roomInfo").innerHTML = text; return; }
     if (!RL.mode) return;
+    if (!RL.connected) { $("roomInfo").innerHTML = "正在连接中转服务器…"; return; }
     const who = RL.side === 1 ? "圈" : "叉";
     $("roomInfo").innerHTML = "你执" + who + "　" +
       (RL.players < 2 ? "等待对方加入…" :
@@ -1150,7 +1126,6 @@
       rlSend({ t: "join", side: 1 });
       rlPublish();
       rlInfo();
-      setInterval(() => { if (RL.mode === "host" && RL.players === 2) rlPublish(); }, 12000);
     });
   }
 
@@ -1169,17 +1144,17 @@
         if (Date.now() - RL.lastRx < 4000) { clearInterval(t); RL.players = 2; rlInfo(); return; }
         n++;
         rlSend({ t: "ping", side: 2 });
-        if (n > 12) { clearInterval(t); rlInfo("找不到房主，确认房间号是否正确。"); }
-      }, 1500);
+        if (n > 8) { clearInterval(t); rlInfo("找不到房主，确认房间号是否正确、房主页面是否还开着。"); }
+      }, 3000);
     });
     $("dlgNet").close();
   }
 
   function rlLeave() {
     RL.alive = false;
-    RL.mode = null; RL.room = null; RL.ws = null; RL.players = 0;
-    clearInterval(RL.pingTimer);
-    try { if (RL.ws) RL.ws.close(); } catch (e) {}
+    RL.mode = null; RL.room = null; RL.players = 0; RL.connected = false;
+    try { if (RL.es) RL.es.close(); } catch (e) {}
+    RL.es = null;
     $("netHome").hidden = false;
     $("netRoom").hidden = true;
     $("dlgNet").close();
