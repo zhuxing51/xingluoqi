@@ -1,0 +1,13 @@
+{
+  "name": "xingluoqi",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Xingluoqi - two-player online abstract board game",
+  "main": "xingluoqi-server.js",
+  "scripts": {
+    "start": "node xingluoqi-server.js"
+  },
+  "engines": {
+    "node": ">=18"
+  }
+}
