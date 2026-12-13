@@ -1,0 +1,1203 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<title>星罗棋 · Xingluoqi</title>
+<style>
+  :root{
+    --bg:#0c0f16; --panel:#141a26; --line:#e9e2d0; --ink:#e8eef8; --muted:#8b93a7;
+    --p1:#4fd1c5; --p2:#f6ad55;
+    --adj:#7c8bff; --opp:#c792ea; --grp:#7ee787; --cap:#ff6b6b;
+  }
+  *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+  html,body{height:100%}
+  body{
+    margin:0;background:radial-gradient(1100px 640px at 50% -12%,#1b2334 0%,var(--bg) 62%);
+    color:var(--ink);font-family:"Noto Sans SC","PingFang SC","Microsoft YaHei",system-ui,sans-serif;
+    display:flex;flex-direction:column;align-items:center;padding:16px 14px 30px;gap:12px;user-select:none;
+    min-height:100%;
+  }
+  .top{width:100%;max-width:600px;display:flex;align-items:center;justify-content:space-between;gap:10px}
+  h1{font-size:18px;margin:0;letter-spacing:.22em;font-weight:600}
+  h1 small{display:block;font-size:9px;letter-spacing:.3em;color:var(--muted);margin-top:3px;font-weight:400}
+  .score{display:flex;align-items:center;gap:8px;font-variant-numeric:tabular-nums}
+  .score .p{display:flex;align-items:center;gap:6px;padding:5px 10px;border-radius:10px;background:#121826;border:1px solid #232c3d;font-size:14px}
+  .score .p.on{border-color:#3d4f6e;background:#182136}
+  .dot{width:10px;height:10px;border-radius:50%}
+  .dot.o{background:var(--p1)} .dot.x{background:transparent;border:2px solid var(--p2);width:8px;height:8px}
+  .vs{color:var(--muted);font-size:11px}
+  .stage{position:relative;width:min(94vw,540px);aspect-ratio:1/1}
+  svg{width:100%;height:100%;display:block;overflow:visible}
+  .cell{fill:#121824;stroke:#2c3547;stroke-width:1;transition:fill .12s,stroke .12s}
+  .cell.z1{fill:#0f2427} .cell.z2{fill:#231a10}
+  .cell.own{cursor:pointer}
+  .cell.own:hover{fill:#1b2a33}
+  .cell.legal{cursor:pointer}
+  .cell.adj{fill:#1a2540;stroke:var(--adj);stroke-width:1.6}
+  .cell.opp{fill:#241f3a;stroke:var(--opp);stroke-width:1.6}
+  .cell.grp{fill:#16301f;stroke:var(--grp);stroke-width:1.6}
+  .cell.jump{fill:#2c2340;stroke:#ffd166;stroke-width:2}
+  .cell.cap{fill:#3a1717;stroke:var(--cap);stroke-width:2}
+  .cell.sel{fill:#22344d;stroke:#a7b0ff;stroke-width:2.6}
+  .cell.last{stroke-dasharray:4 4}
+  .grid{stroke:#39445a;stroke-width:1;fill:none;pointer-events:none}
+  .divide{stroke:#59617a;stroke-width:1;stroke-dasharray:5 7;opacity:.5;pointer-events:none}
+  .pieces,.labels{pointer-events:none}
+  .pcO{fill:var(--p1);stroke:#08131a;stroke-width:1.4}
+  .pcX{stroke:var(--p2);stroke-width:3.6;stroke-linecap:round}
+  .selRing{fill:none;stroke:#a7b0ff;stroke-width:2.2;animation:pulse 1.4s ease-in-out infinite}
+  @keyframes pulse{0%,100%{opacity:.95}50%{opacity:.3}}
+  .lbl{fill:#5c6a86;font-size:11px;font-weight:600;pointer-events:none;opacity:0;transition:opacity .2s}
+  .showlbl .lbl{opacity:1}
+  .legend{display:flex;gap:14px;font-size:11px;color:var(--muted);flex-wrap:wrap;justify-content:center}
+  .legend i{display:inline-block;width:9px;height:9px;border-radius:2px;margin-right:5px;vertical-align:middle}
+  .hint{font-size:12px;color:var(--muted);min-height:17px;text-align:center;letter-spacing:.04em}
+  .bar{display:flex;gap:8px;flex-wrap:wrap;justify-content:center}
+  button{background:#1a2130;color:var(--ink);border:1px solid #2c3547;border-radius:10px;padding:9px 15px;font-size:13px;
+    letter-spacing:.08em;cursor:pointer;font-family:inherit;transition:.15s}
+  button:hover{background:#222b3d;border-color:#3d4a63}
+  button:disabled{opacity:.4;cursor:default}
+  button.primary{background:#243044;border-color:#3d4f6e}
+  .overlay{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;flex-direction:column;gap:10px;
+    background:rgba(8,11,17,.86);border-radius:18px;backdrop-filter:blur(4px);opacity:0;pointer-events:none;transition:opacity .3s}
+  .overlay.show{opacity:1;pointer-events:auto}
+  .overlay b{font-size:26px;letter-spacing:.14em}
+  .overlay span{font-size:13px;color:var(--muted);text-align:center;line-height:1.7}
+  dialog{border:1px solid #2c3547;background:#111722;color:var(--ink);border-radius:14px;padding:22px;max-width:520px;width:calc(100% - 28px);max-height:86vh;overflow:auto}
+  dialog::backdrop{background:rgba(0,0,0,.66)}
+  dialog h2{margin:0 0 14px;font-size:16px;letter-spacing:.14em}
+  dialog h3{margin:16px 0 6px;font-size:13px;color:#aab4c8;letter-spacing:.1em}
+  dialog p,dialog li{font-size:13px;line-height:1.9;color:#b7c0d2}
+  dialog ul{padding-left:18px;margin:6px 0}
+  dialog b{color:#e8eef8}
+  .row{display:flex;align-items:center;gap:10px;margin:8px 0;font-size:13px;color:#b7c0d2}
+  .row input[type=number]{width:64px;background:#0e1420;border:1px solid #2c3547;color:var(--ink);border-radius:8px;padding:6px 8px;font-family:inherit}
+  .close{position:absolute;top:12px;right:14px;background:none;border:none;color:var(--muted);font-size:20px;cursor:pointer}
+  button,.cell{touch-action:manipulation}
+
+  @media (max-width: 520px){
+    body{padding:10px 10px 22px;gap:9px}
+    h1{font-size:16px}
+    h1 small{font-size:8px;letter-spacing:.26em}
+    .top{gap:8px}
+    .score .p{padding:5px 9px;font-size:13px}
+    .vs{font-size:10px}
+    .stage{width:min(96vw,540px)}
+    .bar{gap:6px;width:100%}
+    .bar button{flex:1 1 auto;min-width:70px;padding:11px 10px;font-size:12px}
+    .legend{gap:10px;font-size:10px}
+    .hint{font-size:11px;min-height:15px}
+    dialog{padding:16px 16px 18px}
+    dialog h2{font-size:15px}
+    .row{flex-wrap:wrap}
+  }
+</style>
+</head>
+<body>
+
+<div class="top">
+  <h1>星 罗 棋<small>XINGLUOQI</small></h1>
+  <div class="score">
+    <div class="p" id="p1box"><span class="dot o"></span><span id="s1">0</span></div>
+    <span class="vs" id="roundv">第 1 局</span>
+    <div class="p" id="p2box"><span class="dot x"></span><span id="s2">0</span></div>
+  </div>
+</div>
+
+<div class="stage" id="stage">
+  <svg id="board" viewBox="-340 -340 680 680" aria-label="星罗棋棋盘"></svg>
+  <div class="overlay" id="overlay">
+    <b id="otext"></b>
+    <span id="osub"></span>
+    <button class="primary" id="nextBtn">下一局</button>
+  </div>
+</div>
+
+<div class="hint" id="hint">点击自己的棋子</div>
+
+<div class="legend">
+  <span><i style="background:var(--adj)"></i>相邻</span>
+  <span><i style="background:var(--opp)"></i>对顶角跳</span>
+  <span><i style="background:var(--grp)"></i>连子延伸</span>
+  <span><i style="background:#ffd166"></i>跳子</span>
+  <span><i style="background:var(--cap)"></i>可吃子</span>
+</div>
+
+<div class="bar">
+  <button class="primary" id="newBtn">新对局</button>
+  <button id="undoBtn">撤销</button>
+  <button id="modeBtn">人机对战</button>
+  <button id="netBtn">联机</button>
+  <button id="setBtn">设置</button>
+  <button id="helpBtn">规则</button>
+</div>
+
+<dialog id="dlgHelp">
+  <button class="close" id="closeHelp">×</button>
+  <h2>星罗棋 · 规则</h2>
+  <h3>棋盘</h3>
+  <p>六角星分成 <b>12 个三角形</b>：外圈 6 个尖角 U0–U5，中心 6 块 I0–I5。每个内块有 3 个共边邻居，每个尖角只有 1 个共边邻居。</p>
+  <h3>开始</h3>
+  <p>圈方占上方三个尖角（U0/U1/U2），叉方占对角三个（U3/U4/U5）。</p>
+  <h3>走法（每回合走一枚子）</h3>
+  <ul>
+    <li><b>相邻</b>：走到共边的三角形</li>
+    <li><b>对顶角跳</b>：跨过顶点走到对顶角那块——内块跨中心到正对面 <code>I(k+3)</code>，尖角跨凹角到相邻尖角 <code>U(k±1)</code></li>
+    <li><b>连子延伸</b>：若与己方子连成一片，可走到连子任意成员旁边的空格</li>
+    <li><b>跳子</b>：跳过相邻的己方子，沿穿过中心的直线落到对面；若又被己方子挡住就继续跳（如 U0→I0→I3→U3）。落点若是对方子则<b>强吃</b>；没有落点则这步不成立</li>
+  </ul>
+  <h3>禁手</h3>
+  <p>同一枚子走完后，它的下一步不能走回刚刚离开的那一格，防止反复横跳。</p>
+  <h3>吃子</h3>
+  <ul>
+    <li>落点可以是空格，或对方棋子（需满足吃子条件）</li>
+    <li><b>普通吃</b>：被吃子相邻格中，除移动的子外，攻方子数 &gt; 守方子数</li>
+    <li><b>强吃</b>：跳子落点上若有对方子，无条件吃掉</li>
+    <li>被吃的子<b>移出棋盘</b></li>
+  </ul>
+  <h3>胜负与计分</h3>
+  <ul>
+    <li>先把自己所有子送进对方三个起始点的一方赢下本局</li>
+    <li>一方棋子被吃光：对方 <b>3 分</b>，败方 0 分</li>
+    <li>子数相等：胜者 <b>3 分</b>，负者 0 分</li>
+    <li>子数不等（中途吃子造成）：多子方先到 → 多子方 3 分、少子方 0 分；少子方先到 → 少子方得<b>剩余子数</b>的分，多子方仍得 3 分</li>
+    <li>累计小局积分，先到 <b>5 分</b>者赢下整场</li>
+  </ul>
+  <p style="color:#6e7688">跳子只存在于穿过中心的 3 条线：U0-I0-I3-U3、U1-I1-I4-U4、U2-I2-I5-U5；由尖角一侧起跳，其余方向会跳出棋盘。</p>
+</dialog>
+
+<dialog id="dlgSet">
+  <button class="close" id="closeSet">×</button>
+  <h2>设置</h2>
+  <div class="row">目标分 <input type="number" id="tg" min="3" max="99" value="5"></div>
+  <p style="color:#6e7688;font-size:12px">改动在「新对局」时生效。</p>
+  <button class="primary" id="applySet">应用并开新对局</button>
+</dialog>
+
+<dialog id="dlgNet">
+  <button class="close" id="closeNet">×</button>
+  <h2>联机对战</h2>
+  <div id="netHome">
+    <p>两人各执一方，轮流落子。创建房间后把链接发给朋友，对方打开就能进。</p>
+
+    <p style="margin-top:14px"><b>免服务器联机</b> <span style="color:#6e7688;font-size:12px">（推荐：不用开电脑，两台手机直接连）</span></p>
+    <div class="bar" style="justify-content:flex-start;margin:10px 0 8px">
+      <button class="primary" id="rlCreate">创建房间</button>
+      <button id="rlToggle">用房间号加入</button>
+    </div>
+    <div class="row" id="rlJoinRow" hidden>
+      房间号
+      <input id="rlCode" maxlength="6" placeholder="ABC123" style="width:112px;text-transform:uppercase;letter-spacing:.18em">
+      <button id="rlJoin">加入</button>
+    </div>
+    <p id="rlMsg" style="color:#c792ea;font-size:12px;min-height:18px"></p>
+
+    <hr style="border:none;border-top:1px solid #232c3d;margin:18px 0 12px">
+    <p><b>局域网 / 自建服务器联机</b> <span style="color:#6e7688;font-size:12px">（需要先运行服务器脚本）</span></p>
+    <p id="netUrls" style="font-size:12px;color:#9fb0cc;word-break:break-all;margin:6px 0"></p>
+    <div class="bar" style="justify-content:flex-start;margin:14px 0 10px">
+      <button id="netCreate">创建房间</button>
+      <button id="netToggleJoin">用房间号加入</button>
+    </div>
+    <div class="row" id="netJoinRow" hidden>
+      房间号 <input id="netCode" maxlength="4" placeholder="ABCD" style="width:96px;text-transform:uppercase;letter-spacing:.2em">
+      <button id="netJoin">加入</button>
+    </div>
+    <p id="netMsg" style="color:#c792ea;font-size:12px;min-height:18px"></p>
+  </div>
+  <div id="netRoom" hidden>
+    <p>房间号 <b id="roomCode" style="letter-spacing:.32em;font-size:20px;color:#7ee787"></b></p>
+    <p id="roomInfo" style="color:#b7c0d2"></p>
+    <p id="roomUrls" style="font-size:12px;color:#9fb0cc;word-break:break-all"></p>
+    <p style="margin-bottom:4px">把链接发给朋友：</p>
+    <code id="roomLink" style="display:block;word-break:break-all;background:#0e1420;padding:9px;border-radius:8px;font-size:12px;color:#9fb0cc"></code>
+    <div class="bar" style="justify-content:flex-start;margin-top:12px">
+      <button class="primary" id="netCopy">复制链接</button>
+      <button id="netLeave">离开房间</button>
+    </div>
+  </div>
+</dialog>
+
+<script id="engine">
+/*ENGINE-START*/
+(function (root) {
+  "use strict";
+  const DEG = Math.PI / 180;
+  const SCALE = 150;
+  const V = [], W = [];
+  for (let k = 0; k < 6; k++) {
+    const a = (60 + 60 * k) * DEG;
+    V.push([Math.cos(a), Math.sin(a)]);
+    const b = (90 + 60 * k) * DEG;
+    W.push([Math.sqrt(3) * Math.cos(b), Math.sqrt(3) * Math.sin(b)]);
+  }
+  const O = [0, 0];
+  const key = p => p[0].toFixed(6) + "," + p[1].toFixed(6);
+
+  const CELLS = [];
+  for (let k = 0; k < 6; k++) {
+    const k2 = (k + 1) % 6;
+    CELLS.push({ id: "I" + k, kind: "inner", pts: [O, V[k], V[k2]] });
+    CELLS.push({ id: "U" + k, kind: "outer", pts: [V[k], V[k2], W[k]] });
+  }
+  const byId = {};
+  CELLS.forEach(c => (byId[c.id] = c));
+  CELLS.forEach(c => { c.adj = []; c.opp = []; });
+
+  for (let i = 0; i < CELLS.length; i++) {
+    for (let j = i + 1; j < CELLS.length; j++) {
+      const a = new Set(CELLS[i].pts.map(key));
+      const shared = CELLS[j].pts.filter(p => a.has(key(p)));
+      if (shared.length === 2) { CELLS[i].adj.push(CELLS[j].id); CELLS[j].adj.push(CELLS[i].id); }
+    }
+  }
+  const unit = v => { const n = Math.hypot(v[0], v[1]); return [v[0] / n, v[1] / n]; };
+  const dirsAt = (c, p) => {
+    const i = c.pts.findIndex(q => key(q) === key(p));
+    if (i < 0) return null;
+    return c.pts.filter((_, j) => j !== i).map(q => unit([q[0] - p[0], q[1] - p[1]]));
+  };
+  for (const a of CELLS) {
+    for (const b of CELLS) {
+      if (a.id === b.id) continue;
+      const shared = a.pts.filter(p => b.pts.some(q => key(q) === key(p)));
+      if (shared.length !== 1) continue;
+      const p = shared[0];
+      const da = dirsAt(a, p), db = dirsAt(b, p);
+      if (!da || !db) continue;
+      if (da.every(x => db.some(y => Math.abs(x[0] + y[0]) < 1e-6 && Math.abs(x[1] + y[1]) < 1e-6))) {
+        a.opp.push(b.id);
+      }
+    }
+  }
+
+  const START1 = ["U0", "U1", "U2"];
+  const START2 = ["U3", "U4", "U5"];
+  const ADJ = {};
+  CELLS.forEach(c => (ADJ[c.id] = c.adj));
+  const OPP = {};
+  CELLS.forEach(c => (OPP[c.id] = c.opp));
+
+  function initialBoard(n1, n2) {
+    const board = {};
+    CELLS.forEach(c => (board[c.id] = 0));
+    START1.slice(0, n1).forEach(id => (board[id] = 1));
+    START2.slice(0, n2).forEach(id => (board[id] = 2));
+    return board;
+  }
+
+  function groupOf(board, start, player) {
+    const seen = new Set([start]), q = [start];
+    while (q.length) {
+      const cur = q.pop();
+      for (const n of ADJ[cur]) {
+        if (!seen.has(n) && board[n] === player) { seen.add(n); q.push(n); }
+      }
+    }
+    return [...seen];
+  }
+
+  /* 普通吃：被吃子相邻格中，除移动的子外，攻方 > 守方 */
+  function canCapture(board, from, to, player) {
+    let atk = 0, def = 0;
+    for (const c of ADJ[to]) {
+      const v = board[c];
+      if (v === player) { if (c !== from) atk++; }
+      else if (v) def++;
+    }
+    return atk > def;
+  }
+
+  /* 跳子线路：穿过中心的三条直线，每条 4 格
+     U0-I0-I3-U3 / U1-I1-I4-U4 / U2-I2-I5-U5
+     只有尖角能起跳（跳过相邻中心块，射线穿中心到对面）       */
+  function laneOf(cellId) {
+    const k = +cellId.slice(1);
+    const o = (k + 3) % 6;
+    return ["U" + k, "I" + k, "I" + o, "U" + o];
+  }
+
+  function genMoves(board, player, ban) {
+    const out = [], seen = new Set();
+    const blocked = (from, to) => !!(ban && ban[from] === to);
+    const add = (from, to, kind, force) => {
+      if (to === from || blocked(from, to)) return;
+      const v = board[to];
+      if (v === player) return;
+      let cap = false;
+      if (v) {
+        if (!force && !canCapture(board, from, to, player)) return;
+        cap = true;
+      }
+      const k = from + ">" + to;
+      if (seen.has(k)) return;
+      seen.add(k);
+      out.push({ from, to, kind, cap });
+    };
+    for (const c of CELLS) {
+      if (board[c.id] !== player) continue;
+      const from = c.id;
+      for (const t of ADJ[from]) add(from, t, "adj");
+      for (const t of OPP[from]) add(from, t, "opp");
+      const g = groupOf(board, from, player);
+      if (g.length > 1) {
+        for (const member of g) for (const t of ADJ[member]) add(from, t, "grp");
+      }
+      // 跳子：连续跳过同一条线上一串己方子，落在第一个空格或强吃对方子
+      if (c.kind === "outer") {
+        const lane = laneOf(from);
+        if (board[lane[1]] === player) {
+          for (let i = 2; i < lane.length; i++) {
+            const t = lane[i];
+            if (board[t] === player) continue;
+            add(from, t, "jump", true);
+            break;
+          }
+        }
+      }
+    }
+    return out;
+  }
+
+  function applyMove(board, m) {
+    const nb = Object.assign({}, board);
+    nb[m.to] = nb[m.from];
+    nb[m.from] = 0;
+    return nb;
+  }
+
+  function piecesOf(board, player) {
+    return CELLS.filter(c => board[c.id] === player).map(c => c.id);
+  }
+
+  function isWin(board, player) {
+    const goal = player === 1 ? START2 : START1;
+    const mine = piecesOf(board, player);
+    if (!mine.length) return false;
+    if (piecesOf(board, player === 1 ? 2 : 1).length === 0) return true;
+    return mine.every(id => goal.includes(id));
+  }
+
+  function bfsFrom(goal) {
+    const d = {};
+    CELLS.forEach(c => (d[c.id] = Infinity));
+    const q = [];
+    goal.forEach(id => { d[id] = 0; q.push(id); });
+    while (q.length) {
+      const cur = q.shift();
+      for (const n of ADJ[cur]) if (d[n] === Infinity) { d[n] = d[cur] + 1; q.push(n); }
+    }
+    return d;
+  }
+  const DIST1 = bfsFrom(START2); // 圈方目标
+  const DIST2 = bfsFrom(START1);
+
+  function evaluate(board, player) {
+    const opp = player === 1 ? 2 : 1;
+    if (isWin(board, player)) return 1e6;
+    if (isWin(board, opp)) return -1e6;
+    const myGoal = player === 1 ? START2 : START1;
+    const opGoal = player === 1 ? START1 : START2;
+    const dMe = player === 1 ? DIST1 : DIST2;
+    const dOp = player === 1 ? DIST2 : DIST1;
+    let s = 0;
+    for (const c of CELLS) {
+      const v = board[c.id];
+      if (v === player) {
+        s -= dMe[c.id] * 7;
+        if (myGoal.includes(c.id)) s += 26;
+      } else if (v) {
+        s += dOp[c.id] * 7;
+        if (opGoal.includes(c.id)) s -= 26;
+      }
+    }
+    const nMe = piecesOf(board, player).length, nOp = piecesOf(board, opp).length;
+    s += (nMe - nOp) * 95;
+    return s;
+  }
+
+  function nextBan(ban, m) {
+    const nb = Object.assign({}, ban || {});
+    delete nb[m.from];
+    if (m.cap) delete nb[m.to];
+    nb[m.to] = m.from;
+    return nb;
+  }
+
+  /* 小局计分：吃光 3:0；终局子数相等则胜者 3 分；不等则少子方先到按剩余子数计分、多子方仍 3 分 */
+  function roundPoints(board, winner, wipeout) {
+    const n1 = piecesOf(board, 1).length;
+    const n2 = piecesOf(board, 2).length;
+    const pts = [0, 0];
+    if (wipeout) { pts[winner - 1] = 3; return pts; }
+    if (n1 === n2) { pts[winner - 1] = 3; return pts; }
+    const more = n1 > n2 ? 1 : 2;
+    if (winner === more) pts[winner - 1] = 3;
+    else {
+      pts[winner - 1] = Math.max(1, piecesOf(board, winner).length);
+      pts[more - 1] = 3;
+    }
+    return pts;
+  }
+
+  function bestMove(board, player, depth, budgetMs, ban) {
+    const t0 = Date.now();
+    const other = p => (p === 1 ? 2 : 1);
+    const order = ms => ms.slice().sort((a, b) => (b.cap ? 1 : 0) - (a.cap ? 1 : 0));
+
+    function search(b, p, d, alpha, beta, bn) {
+      const o = other(p);
+      if (isWin(b, p)) return 1e6 - (4 - d);
+      if (isWin(b, o)) return -1e6 + (4 - d);
+      if (d === 0 || Date.now() - t0 > budgetMs) return evaluate(b, p);
+      const ms = order(genMoves(b, p, bn));
+      if (!ms.length) return evaluate(b, p);
+      let v = -Infinity;
+      for (const m of ms) {
+        const s = -search(applyMove(b, m), o, d - 1, -beta, -alpha, nextBan(bn, m));
+        if (s > v) v = s;
+        if (v > alpha) alpha = v;
+        if (alpha >= beta) break;
+      }
+      return v;
+    }
+
+    const ms = order(genMoves(board, player, ban));
+    if (!ms.length) return null;
+    let best = null, bestv = -Infinity, alpha = -Infinity;
+    for (const m of ms) {
+      let s = -search(applyMove(board, m), other(player), depth - 1, -Infinity, -alpha, nextBan(ban, m));
+      if (s > bestv) { bestv = s; best = m; }
+      if (s > alpha) alpha = s;
+    }
+    return best;
+  }
+
+  root.XLQ = {
+    SCALE, CELLS, byId, ADJ, OPP, START1, START2, DIST1, DIST2,
+    initialBoard, groupOf, canCapture, genMoves, applyMove, isWin, piecesOf, evaluate, bestMove,
+    laneOf, nextBan, roundPoints
+  };
+})(typeof window !== "undefined" ? window : globalThis);
+/*ENGINE-END*/
+</script>
+
+<script>
+(() => {
+  "use strict";
+  const X = window.XLQ;
+  const NS = "http://www.w3.org/2000/svg";
+  const S = X.SCALE;
+
+  const $ = id => document.getElementById(id);
+  const svg = $("board");
+  const layerCells = document.createElementNS(NS, "g");
+  const layerPieces = document.createElementNS(NS, "g");
+  const layerLabels = document.createElementNS(NS, "g");
+  layerPieces.setAttribute("class", "pieces");
+  layerLabels.setAttribute("class", "labels");
+  svg.append(layerCells, layerPieces, layerLabels);
+
+  const toSvg = p => [p[0] * S, -p[1] * S];
+  const centroid = pts => [
+    pts.reduce((a, p) => a + p[0], 0) / pts.length,
+    pts.reduce((a, p) => a + p[1], 0) / pts.length
+  ];
+
+  const G = {
+    board: null, turn: 1, sel: null, last: null, over: false,
+    history: [], score: [0, 0], round: 1, counts: [3, 3], target: 5,
+    mode: "pvp", aiSide: 2, thinking: false, ban: {}, passes: 0, result: null
+  };
+
+  /* 联机状态（null 表示本地对局） */
+  const NET = { room: null, token: null, side: 0, ver: 0, alive: false, link: "", seq: 0 };
+  const isNet = () => !!NET.room;
+  const isLocalhost = () => ["localhost", "127.0.0.1", "::1", ""].includes(location.hostname);
+
+  /* 免服务器联机（公共 MQTT 中转）：不需要任何服务器 */
+  const RL = {
+    mode: null, room: null, side: 0, ws: null, ver: 0, players: 0,
+    needPub: false, alive: false, lastRx: 0, pingTimer: null
+  };
+  const isRelay = () => !!RL.mode;
+
+  const cellNode = {};
+  for (const c of X.CELLS) {
+    const poly = document.createElementNS(NS, "polygon");
+    poly.setAttribute("points", c.pts.map(p => toSvg(p).map(v => v.toFixed(2)).join(",")).join(" "));
+    poly.setAttribute("class", "cell");
+    poly.addEventListener("click", () => onClick(c.id));
+    layerCells.append(poly);
+    cellNode[c.id] = poly;
+
+    const lbl = document.createElementNS(NS, "text");
+    const cen = toSvg(centroid(c.pts));
+    lbl.setAttribute("x", cen[0]); lbl.setAttribute("y", cen[1] + 4);
+    lbl.setAttribute("text-anchor", "middle");
+    lbl.setAttribute("class", "lbl");
+    lbl.textContent = c.id;
+    layerLabels.append(lbl);
+  }
+  const outline = document.createElementNS(NS, "path");
+  const starPts = [];
+  for (let k = 0; k < 6; k++) {
+    const a = (90 + 60 * k) * Math.PI / 180;
+    starPts.push([Math.sqrt(3) * Math.cos(a), Math.sqrt(3) * Math.sin(a)]);
+    const b = (120 + 60 * k) * Math.PI / 180;
+    starPts.push([Math.cos(b), Math.sin(b)]);
+  }
+  outline.setAttribute("d", "M" + starPts.map(p => toSvg(p).map(v => v.toFixed(2)).join(" ")).join(" L") + " Z");
+  outline.setAttribute("class", "grid");
+  outline.setAttribute("stroke-width", "2.4");
+  layerCells.append(outline);
+
+  const ax = Math.cos(30 * Math.PI / 180), ay = Math.sin(30 * Math.PI / 180);
+  const d1 = toSvg([-1.52 * ax, -1.52 * ay]), d2 = toSvg([1.52 * ax, 1.52 * ay]);
+  const div = document.createElementNS(NS, "line");
+  div.setAttribute("x1", d1[0]); div.setAttribute("y1", d1[1]);
+  div.setAttribute("x2", d2[0]); div.setAttribute("y2", d2[1]);
+  div.setAttribute("class", "divide");
+  layerCells.append(div);
+
+  const zone = {};
+  X.START1.forEach(id => (zone[id] = 1));
+  X.START2.forEach(id => (zone[id] = 2));
+
+  function targets(from) {
+    return X.genMoves(G.board, G.board[from], G.ban).filter(m => m.from === from);
+  }
+
+  function render() {
+    const moves = G.sel ? targets(G.sel) : [];
+    const map = {};
+    moves.forEach(m => (map[m.to] = m));
+    for (const c of X.CELLS) {
+      const n = cellNode[c.id];
+      let cls = "cell" + (zone[c.id] ? " z" + zone[c.id] : "");
+      const m = map[c.id];
+      if (m) cls += " " + m.kind + (m.cap ? " cap" : "");
+      if (G.board[c.id] === (isNet() ? NET.side : G.turn) && !G.over) cls += " own";
+      if (G.sel === c.id) cls += " sel";
+      if (G.last === c.id) cls += " last";
+      n.setAttribute("class", cls);
+    }
+    layerPieces.replaceChildren();
+    for (const c of X.CELLS) {
+      const v = G.board[c.id];
+      if (!v) continue;
+      const [x, y] = toSvg(centroid(c.pts));
+      const g = document.createElementNS(NS, "g");
+      if (v === 1) {
+        const ci = document.createElementNS(NS, "circle");
+        ci.setAttribute("cx", x); ci.setAttribute("cy", y); ci.setAttribute("r", 25);
+        ci.setAttribute("class", "pcO");
+        g.append(ci);
+      } else {
+        const r = 18;
+        for (const [dx, dy] of [[-1, -1], [-1, 1]]) {
+          const ln = document.createElementNS(NS, "line");
+          ln.setAttribute("x1", x + dx * r); ln.setAttribute("y1", y + dy * r);
+          ln.setAttribute("x2", x - dx * r); ln.setAttribute("y2", y - dy * r);
+          ln.setAttribute("class", "pcX");
+          g.append(ln);
+        }
+      }
+      g.addEventListener("click", () => onClick(c.id));   // 兜底：万一指针穿透没生效
+      layerPieces.append(g);
+      if (G.sel === c.id) {
+        const ring = document.createElementNS(NS, "circle");
+        ring.setAttribute("cx", x); ring.setAttribute("cy", y); ring.setAttribute("r", 32);
+        ring.setAttribute("class", "selRing");
+        layerPieces.append(ring);
+      }
+    }
+    $("p1box").classList.toggle("on", G.turn === 1 && !G.over);
+    $("p2box").classList.toggle("on", G.turn === 2 && !G.over);
+    $("s1").textContent = G.score[0];
+    $("s2").textContent = G.score[1];
+    $("roundv").textContent = "第 " + G.round + " 局";
+    $("undoBtn").disabled = isNet() || !G.history.length || G.thinking;
+    $("modeBtn").textContent = G.mode === "pve" ? "人机对战" : "双人同屏";
+    if (RL.needPub && RL.mode === "host") { RL.needPub = false; rlPublish(); rlInfo(); }
+  }
+
+  function hint(t) { $("hint").textContent = t; }
+
+  function onClick(id) {
+    if (G.over || G.thinking) return;
+    if (isNet() && (G.turn !== NET.side || !NET.ready)) return;
+    if (isRelay() && (G.turn !== RL.side || RL.players < 2)) return;
+    if (G.mode === "pve" && G.turn === G.aiSide) return;
+    const v = G.board[id];
+    if (v === G.turn && !G.sel) { G.sel = id; render(); return; }
+    if (v === G.turn && G.sel) { G.sel = G.sel === id ? null : id; render(); return; }
+    if (G.sel) {
+      const m = targets(G.sel).find(t => t.to === id);
+      if (m) { doMove(m); return; }
+      G.sel = null; render();
+    }
+  }
+
+  function doMove(m, internal) {
+    if (isNet()) {
+      G.sel = null;
+      render();
+      netMove(m);
+      return;
+    }
+    if (isRelay() && !internal) {
+      if (RL.mode === "guest") {
+        G.sel = null;
+        render();
+        rlSend({ t: "move", side: 2, a: m.from, b: m.to });
+        return;
+      }
+      RL.needPub = true;
+    }
+    G.history.push({
+      board: Object.assign({}, G.board), turn: G.turn, last: G.last,
+      ban: Object.assign({}, G.ban)
+    });
+    const mover = G.turn;
+    G.board = X.applyMove(G.board, m);
+    G.ban = X.nextBan(G.ban, m);
+    G.last = m.to;
+    G.sel = null;
+    G.turn = mover === 1 ? 2 : 1;
+
+    // 任一方"全部剩余子都在对方起始点"都立即结束（含被对方吃掉最后在途子而达成）
+    const opp = mover === 1 ? 2 : 1;
+    let winner = 0, wipeout = false;
+    if (X.isWin(G.board, mover)) {
+      winner = mover;
+      wipeout = X.piecesOf(G.board, opp).length === 0;
+    } else if (X.isWin(G.board, opp)) {
+      winner = opp;
+      wipeout = X.piecesOf(G.board, mover).length === 0;
+    }
+    if (winner) {
+      endRound(winner, wipeout, winner === opp);
+      render();
+      return;
+    }
+
+    advanceTurn();
+  }
+
+  function advanceTurn() {
+    if (G.over) return;
+    if (!X.genMoves(G.board, G.turn, G.ban).length) {
+      G.passes = (G.passes || 0) + 1;
+      if (G.passes >= 2) { endDraw(); return; }
+      hint((G.turn === 1 ? "圈方" : "叉方") + "无棋可走，跳过");
+      G.turn = G.turn === 1 ? 2 : 1;
+      setTimeout(() => { if (!G.over) { render(); advanceTurn(); } }, 650);
+      return;
+    }
+    G.passes = 0;
+    render();
+    if (G.mode === "pve" && G.turn === G.aiSide) aiTurn();
+  }
+
+  function aiTurn() {
+    G.thinking = true;
+    hint("AI 思考中…");
+    setTimeout(() => {
+      const m = X.bestMove(G.board, G.aiSide, 3, 400, G.ban);
+      G.thinking = false;
+      if (!m) { G.turn = G.aiSide === 1 ? 2 : 1; advanceTurn(); return; }
+      doMove(m);
+      if (!G.over) hint("");
+    }, 60);
+  }
+
+  function showDraw(score, round, target) {
+    $("otext").textContent = "本局无胜负";
+    $("otext").style.color = "var(--muted)";
+    const matchOver = score[0] >= target || score[1] >= target;
+    $("osub").innerHTML =
+      "第 " + round + " 局结束　双方都无棋可走，本局不计分" +
+      "<br>" + (matchOver
+        ? "最终比分 " + score[0] + " : " + score[1] + "（目标 " + target + " 分）"
+        : "当前比分 " + score[0] + " : " + score[1] + " · 先到 " + target + " 分者赢下整场");
+    $("nextBtn").textContent = matchOver ? "再来一场" : "下一局";
+    $("overlay").classList.add("show");
+  }
+
+  function endDraw() {
+    G.over = true;
+    G.result = { draw: true, pts: [0, 0] };
+    showDraw(G.score, G.round, G.target);
+    render();
+  }
+
+  function endRound(winner, wipeout, lateByCapture) {
+    G.over = true;
+    const pts = X.roundPoints(G.board, winner, wipeout);
+    G.score[0] += pts[0];
+    G.score[1] += pts[1];
+    G.result = { winner, wipeout, late: lateByCapture, pts };
+    showResult({ winner, wipeout, late: lateByCapture, pts }, G.score, G.round, G.target);
+    render();
+  }
+
+  /* 结算面板：本地对局与联机对局共用 */
+  function showResult(res, score, round, target) {
+    const { winner, wipeout, late, pts } = res;
+    const matchOver = score[0] >= target || score[1] >= target;
+    const sideName = w => (w === 1 ? "圈方" : "叉方");
+    const sideColor = w => (w === 1 ? "var(--p1)" : "var(--p2)");
+
+    // 小局不判输赢，只报"谁先到"；达到目标分才宣布整场胜负
+    if (matchOver) {
+      const champ = score[0] > score[1] ? 1 : 2;
+      $("otext").textContent = sideName(champ) + " 赢下整场";
+      $("otext").style.color = sideColor(champ);
+    } else {
+      $("otext").textContent = sideName(winner) + (wipeout ? " 吃光对方" : " 先到");
+      $("otext").style.color = sideColor(winner);
+    }
+    $("osub").innerHTML =
+      (late && !wipeout ? "对方最后在途的子被吃，剩余棋子已全部到位<br>" : "") +
+      "第 " + round + " 局结束　本局得分：圈 +" + pts[0] + "　叉 +" + pts[1] +
+      "<br>" + (matchOver
+        ? "最终比分 " + score[0] + " : " + score[1] + "（目标 " + target + " 分）"
+        : "当前比分 " + score[0] + " : " + score[1] + " · 先到 " + target + " 分者赢下整场");
+    $("nextBtn").textContent = matchOver ? "再来一场" : "下一局";
+    $("overlay").classList.add("show");
+  }
+
+  function startRound(resetScore) {
+    G.board = X.initialBoard(G.counts[0], G.counts[1]);
+    G.turn = 1; G.sel = null; G.last = null; G.over = false; G.history = []; G.ban = {};
+    G.passes = 0; G.result = null;
+    G.thinking = false;
+    $("overlay").classList.remove("show");
+    hint(G.mode === "pve" ? "你执圈，先手" : "点击自己的棋子");
+    if (resetScore) { G.score = [0, 0]; G.round = 1; }
+    advanceTurn();
+  }
+
+  $("newBtn").onclick = () => startRound(true);
+  $("nextBtn").onclick = () => {
+    if (isNet()) { netNext(); return; }
+    if (isRelay()) {
+      if (RL.mode === "guest") { rlSend({ t: "next", side: 2 }); return; }
+      RL.needPub = true;
+    }
+    const matchOver = G.score[0] >= G.target || G.score[1] >= G.target;
+    G.round++;
+    if (matchOver) startRound(true);
+    else startRound(false);
+  };
+  $("undoBtn").onclick = () => {
+    if (!G.history.length || G.thinking) return;
+    const human = G.aiSide === 1 ? 2 : 1;
+    do {
+      const h = G.history.pop();
+      G.board = h.board; G.turn = h.turn; G.last = h.last; G.sel = null; G.over = false;
+      G.ban = h.ban || {};
+    } while (G.mode === "pve" && G.turn !== human && G.history.length);
+    $("overlay").classList.remove("show");
+    render();
+  };
+  $("modeBtn").onclick = () => {
+    G.mode = G.mode === "pve" ? "pvp" : "pve";
+    startRound(false);
+  };
+  $("helpBtn").onclick = () => $("dlgHelp").showModal();
+  $("closeHelp").onclick = () => $("dlgHelp").close();
+  $("setBtn").onclick = () => {
+    $("tg").value = G.target;
+    $("dlgSet").showModal();
+  };
+  $("closeSet").onclick = () => $("dlgSet").close();
+  $("applySet").onclick = () => {
+    G.target = Math.max(3, Math.min(99, +$("tg").value || 5));
+    $("dlgSet").close();
+    startRound(true);
+  };
+  document.addEventListener("keydown", e => {
+    if (e.key === "l" || e.key === "L") svg.classList.toggle("showlbl");
+  });
+
+  /* ---------- 联机（房间服务器） ---------- */
+  function setNetUI() {
+    const inRoom = isNet();
+    $("newBtn").disabled = inRoom;
+    $("modeBtn").disabled = inRoom;
+    $("setBtn").disabled = inRoom;
+    $("netBtn").textContent = inRoom ? "联机中" : "联机";
+    $("undoBtn").disabled = inRoom || !G.history.length || G.thinking;
+  }
+
+  function netApply(st) {
+    G.board = st.board;
+    G.turn = st.turn;
+    G.ban = st.ban || {};
+    G.score = [st.score[0], st.score[1]];
+    G.round = st.round;
+    G.target = st.target;
+    G.last = st.last;
+    G.over = st.over;
+    G.sel = null;
+    G.history = [];
+    NET.ver = st.ver;
+    NET.side = st.side || NET.side;
+    NET.ready = st.players >= 2;
+    if (st.over && st.result && st.result.draw) showDraw(st.score, st.round, st.target);
+    else if (st.over && st.result) showResult(st.result, st.score, st.round, st.target);
+    else $("overlay").classList.remove("show");
+    if (isNet()) {
+      $("roomInfo").innerHTML = "你执" + (NET.side === 1 ? "圈" : "叉") + "　" +
+        (!NET.ready ? "等待对方加入…" : G.over ? "本局结束" :
+          G.turn === NET.side ? "<b style='color:#7ee787'>轮到你落子</b>" : "等待对方落子…");
+    }
+    render();
+  }
+
+  async function netSync() {
+    if (!NET.alive) return;
+    const seq = NET.seq;
+    try {
+      const r = await fetch("/api/sync?room=" + encodeURIComponent(NET.room) +
+        "&token=" + encodeURIComponent(NET.token) + "&since=" + NET.ver);
+      const d = await r.json();
+      if (!NET.alive || seq !== NET.seq) return;
+      if (d.ok && d.state) netApply(d.state);
+    } catch (e) {
+      if (!NET.alive || seq !== NET.seq) return;
+      $("roomInfo").textContent = "连接中断，重试中…";
+      await new Promise(res => setTimeout(res, 1500));
+    }
+    if (NET.alive && seq === NET.seq) setTimeout(netSync, 30);
+  }
+
+  async function netMove(m) {
+    try {
+      const r = await fetch("/api/move", {
+        method: "POST", headers: { "content-type": "application/json" },
+        body: JSON.stringify({ room: NET.room, token: NET.token, from: m.from, to: m.to })
+      });
+      const d = await r.json();
+      if (!d.ok) hint(d.error || "这步不被允许");
+    } catch (e) { hint("网络错误：" + e.message); }
+  }
+
+  async function netNext() {
+    try {
+      await fetch("/api/next", {
+        method: "POST", headers: { "content-type": "application/json" },
+        body: JSON.stringify({ room: NET.room, token: NET.token })
+      });
+    } catch (e) { hint("网络错误：" + e.message); }
+  }
+
+  function enterRoom(d) {
+    NET.seq++;
+    NET.room = d.room; NET.token = d.token; NET.side = d.side; NET.ver = 0;
+    NET.alive = true; NET.ready = false;
+    // 用隧道/公网地址访问时，分享链接必须跟着当前域名走；本机访问才用局域网地址
+    NET.link = (isLocalhost() ? (d.url || location.origin) : location.origin) + "/?room=" + d.room;
+    $("netHome").hidden = true;
+    $("netRoom").hidden = false;
+    $("roomCode").textContent = d.room;
+    $("roomLink").textContent = NET.link;
+    $("netMsg").textContent = "";
+    netApply(d.state);
+    setNetUI();
+    netSync();
+  }
+
+  async function netCreate() {
+    $("netMsg").textContent = "创建中…";
+    try {
+      const r = await fetch("/api/create", { method: "POST" });
+      const d = await r.json();
+      if (!d.ok) throw new Error(d.error || "创建失败");
+      enterRoom(d);
+    } catch (e) {
+      $("netMsg").textContent = "连不上联机服务器（" + e.message + "）：请先用 start-online.bat 启动服务器，再打开它给出的网址。";
+    }
+  }
+
+  /* 列出本机当前可用的访问地址（换了网络、开了热点后刷新即可看到） */
+  async function netShowUrls() {
+    if (!isLocalhost()) { $("netUrls").innerHTML = ""; $("roomUrls").innerHTML = ""; return; }
+    try {
+      const r = await fetch("/api/urls");
+      const d = await r.json();
+      if (!d.ok || !d.urls) return;
+      $("netUrls").innerHTML = d.urls.length
+        ? "手机/朋友访问地址：<br>" + d.urls.map(u => "<code>" + u + "</code>").join("<br>")
+        : "没找到局域网地址，请检查电脑网络连接。";
+      if (isNet()) {
+        $("roomUrls").innerHTML = "其他可用地址：<br>" + d.urls.map(u => "<code>" + u + "/?room=" + NET.room + "</code>").join("<br>");
+      }
+    } catch (e) { /* 本地文件打开时没有服务器，忽略 */ }
+  }
+
+  async function netJoin(code) {
+    code = (code || "").trim().toUpperCase();
+    if (code.length !== 4) { $("netMsg").textContent = "请输入 4 位房间号"; return; }
+    $("netMsg").textContent = "加入中…";
+    try {
+      const r = await fetch("/api/join", {
+        method: "POST", headers: { "content-type": "application/json" },
+        body: JSON.stringify({ room: code })
+      });
+      const d = await r.json();
+      if (!d.ok) throw new Error(d.error || "加入失败");
+      enterRoom(d);
+      $("dlgNet").close();
+    } catch (e) {
+      $("netMsg").textContent = "加入失败：" + e.message;
+    }
+  }
+
+  function netLeave() {
+    NET.seq++;
+    NET.alive = false;
+    NET.room = null; NET.token = null; NET.side = 0; NET.ver = 0; NET.ready = false;
+    $("dlgNet").close();
+    $("netHome").hidden = false;
+    $("netRoom").hidden = true;
+    $("netMsg").textContent = "";
+    setNetUI();
+    startRound(true);
+  }
+
+  $("netBtn").onclick = () => {
+    $("netHome").hidden = isNet() || isRelay();
+    $("netRoom").hidden = !(isNet() || isRelay());
+    $("dlgNet").showModal();
+    netShowUrls();
+  };
+  $("closeNet").onclick = () => $("dlgNet").close();
+  $("netCreate").onclick = netCreate;
+  $("netToggleJoin").onclick = () => { $("netJoinRow").hidden = !$("netJoinRow").hidden; };
+  $("netJoin").onclick = () => netJoin($("netCode").value);
+  $("netCopy").onclick = async () => {
+    try {
+      await navigator.clipboard.writeText(NET.link);
+    } catch (e) {
+      const ta = document.createElement("textarea");
+      ta.value = NET.link;
+      document.body.appendChild(ta);
+      ta.select();
+      try { document.execCommand("copy"); } catch (_) {}
+      ta.remove();
+    }
+    hint("链接已复制，发给朋友即可");
+  };
+  $("netLeave").onclick = () => { if (isRelay()) rlLeave(); else netLeave(); };
+
+  const roomParam = new URLSearchParams(location.search).get("room");
+  if (roomParam) {
+    $("netCode").value = roomParam.toUpperCase();
+    $("netJoinRow").hidden = false;
+    $("dlgNet").showModal();
+    netJoin(roomParam);
+  }
+
+  /* ================= 免服务器联机（公共 MQTT 中转） ================= */
+  const RL_URL = "wss://broker.emqx.io:8084/mqtt";
+  const RL_CHARS = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+  const rlEnc = new TextEncoder(), rlDec = new TextDecoder();
+
+  const rlStr = s => { const b = rlEnc.encode(s); return [b.length >> 8, b.length & 255, ...b]; };
+  const rlVar = n => { const o = []; do { let d = n % 128; n = Math.floor(n / 128); if (n > 0) d |= 0x80; o.push(d); } while (n > 0); return o; };
+  const rlFrame = (t, body) => new Uint8Array([t, ...rlVar(body.length), ...body]);
+  const rlConnectPkt = id => rlFrame(0x10, [...rlStr("MQTT"), 4, 0x02, 0, 60, ...rlStr(id)]);
+  const rlSubPkt = (pid, topic) => rlFrame(0x82, [pid >> 8, pid & 255, ...rlStr(topic), 0]);
+  const rlPubPkt = (topic, txt) => rlFrame(0x30, [...rlStr(topic), ...rlEnc.encode(txt)]);
+
+  function rlParse(data) {
+    const u = new Uint8Array(data);
+    const type = u[0] >> 4;
+    let i = 1, len = 0, mul = 1, b;
+    do { b = u[i++]; len += (b & 127) * mul; mul *= 128; } while (b & 128);
+    if (type !== 3) return { type };
+    const body = u.subarray(i, i + len);
+    const tl = (body[0] << 8) | body[1];
+    return { type, payload: rlDec.decode(body.subarray(2 + tl)) };
+  }
+
+  const rlTopic = () => "xlq/" + RL.room;
+
+  function rlSend(obj) {
+    if (!RL.ws || RL.ws.readyState !== 1) return;
+    try { RL.ws.send(rlPubPkt(rlTopic(), JSON.stringify(obj))); } catch (e) {}
+  }
+
+  function rlOpen(onReady) {
+    if (RL.ws) { try { RL.ws.close(); } catch (e) {} }
+    RL.alive = true;
+    const ws = new WebSocket(RL_URL, "mqtt");
+    ws.binaryType = "arraybuffer";
+    RL.ws = ws;
+    const id = "xlq" + Math.random().toString(36).slice(2, 10);
+    ws.onopen = () => { try { ws.send(rlConnectPkt(id)); } catch (e) {} };
+    ws.onmessage = ev => {
+      const p = rlParse(ev.data);
+      if (p.type === 2) {
+        ws.send(rlSubPkt(1, rlTopic()));
+        setTimeout(() => onReady && onReady(), 250);
+      } else if (p.type === 3) {
+        try { rlHandle(JSON.parse(p.payload)); } catch (e) {}
+      }
+    };
+    ws.onclose = () => {
+      if (!RL.alive || !RL.mode) return;
+      rlInfo("连接断开，正在重连…");
+      setTimeout(() => { if (RL.alive && RL.mode) rlOpen(() => { rlSend({ t: "join", side: RL.side }); }); }, 1800);
+    };
+    clearInterval(RL.pingTimer);
+    RL.pingTimer = setInterval(() => {
+      if (RL.ws && RL.ws.readyState === 1) { try { RL.ws.send(new Uint8Array([0xC0, 0])); } catch (e) {} }
+    }, 25000);
+  }
+
+  function rlSnap() {
+    return {
+      board: G.board, turn: G.turn, ban: G.ban, score: G.score, round: G.round,
+      target: G.target, over: G.over, last: G.last, result: G.result,
+      ver: ++RL.ver, players: RL.players
+    };
+  }
+
+  function rlPublish() {
+    if (RL.mode !== "host") return;
+    rlSend({ t: "state", side: 1, st: rlSnap() });
+  }
+
+  function rlInfo(text) {
+    if (text) { $("roomInfo").innerHTML = text; return; }
+    if (!RL.mode) return;
+    const who = RL.side === 1 ? "圈" : "叉";
+    $("roomInfo").innerHTML = "你执" + who + "　" +
+      (RL.players < 2 ? "等待对方加入…" :
+        G.over ? "本局结束" :
+          G.turn === RL.side ? "<b style='color:#7ee787'>轮到你落子</b>" : "等待对方落子…");
+  }
+
+  function rlHandle(m) {
+    if (!m || m.side === RL.side) return;
+    if (RL.mode === "host") {
+      if (m.t === "join" || m.t === "ping") {
+        RL.players = 2;
+        rlPublish();
+      } else if (m.t === "move") {
+        if (RL.players < 2 || G.over || G.turn !== 2) return;
+        const mv = X.genMoves(G.board, 2, G.ban).find(x => x.from === m.a && x.to === m.b);
+        if (!mv) { rlPublish(); return; }
+        RL.needPub = true;
+        doMove(mv, true);
+      } else if (m.t === "next") {
+        if (!G.over) return;
+        RL.needPub = true;
+        if (G.score[0] >= G.target || G.score[1] >= G.target) startRound(true);
+        else { G.round++; startRound(false); }
+      }
+    } else if (RL.mode === "guest") {
+      if (m.t === "state" && m.st) {
+        RL.players = m.st.players || 2;
+        rlApply(m.st);
+      }
+    }
+  }
+
+  function rlApply(st) {
+    G.board = st.board;
+    G.turn = st.turn;
+    G.ban = st.ban || {};
+    G.score = [st.score[0], st.score[1]];
+    G.round = st.round;
+    G.target = st.target;
+    G.over = st.over;
+    G.last = st.last;
+    G.result = st.result || null;
+    G.sel = null;
+    RL.lastRx = Date.now();
+    if (st.over && st.result && st.result.draw) showDraw(G.score, G.round, G.target);
+    else if (st.over && st.result) showResult(st.result, G.score, G.round, G.target);
+    else $("overlay").classList.remove("show");
+    render();
+    rlInfo();
+  }
+
+  function rlShowRoom(code, link) {
+    $("netHome").hidden = true;
+    $("netRoom").hidden = false;
+    $("roomCode").textContent = code;
+    $("roomLink").textContent = link;
+    NET.link = link;
+    rlInfo();
+  }
+
+  function rlCreate() {
+    let code = "";
+    for (let i = 0; i < 6; i++) code += RL_CHARS[Math.floor(Math.random() * RL_CHARS.length)];
+    RL.mode = "host"; RL.side = 1; RL.room = code; RL.players = 1; RL.ver = 0;
+    rlShowRoom(code, location.origin + location.pathname + "?r=" + code);
+    rlInfo("正在连接中转服务器…");
+    rlOpen(() => {
+      rlSend({ t: "join", side: 1 });
+      rlPublish();
+      rlInfo();
+      setInterval(() => { if (RL.mode === "host" && RL.players === 2) rlPublish(); }, 12000);
+    });
+  }
+
+  function rlJoin(code) {
+    code = (code || "").trim().toUpperCase();
+    if (code.length !== 6) { $("rlMsg").textContent = "请输入 6 位房间号"; return; }
+    RL.mode = "guest"; RL.side = 2; RL.room = code; RL.players = 1; RL.ver = 0;
+    $("rlMsg").textContent = "正在连接…";
+    rlShowRoom(code, location.origin + location.pathname + "?r=" + code);
+    rlInfo("正在连接房主…");
+    rlOpen(() => {
+      rlSend({ t: "join", side: 2 });
+      let n = 0;
+      const t = setInterval(() => {
+        if (!RL.mode) { clearInterval(t); return; }
+        if (Date.now() - RL.lastRx < 4000) { clearInterval(t); RL.players = 2; rlInfo(); return; }
+        n++;
+        rlSend({ t: "ping", side: 2 });
+        if (n > 12) { clearInterval(t); rlInfo("找不到房主，确认房间号是否正确。"); }
+      }, 1500);
+    });
+    $("dlgNet").close();
+  }
+
+  function rlLeave() {
+    RL.alive = false;
+    RL.mode = null; RL.room = null; RL.ws = null; RL.players = 0;
+    clearInterval(RL.pingTimer);
+    try { if (RL.ws) RL.ws.close(); } catch (e) {}
+    $("netHome").hidden = false;
+    $("netRoom").hidden = true;
+    $("dlgNet").close();
+    startRound(true);
+  }
+
+  $("rlCreate").onclick = rlCreate;
+  $("rlToggle").onclick = () => { $("rlJoinRow").hidden = !$("rlJoinRow").hidden; };
+  $("rlJoin").onclick = () => rlJoin($("rlCode").value);
+
+  const relayParam = new URLSearchParams(location.search).get("r");
+  if (relayParam) {
+    $("dlgNet").showModal();
+    rlJoin(relayParam);
+  }
+
+  window.__ui = { G, startRound, endRound, advanceTurn, doMove,
+    net: { state: NET, create: netCreate, join: netJoin, leave: netLeave, move: netMove, next: netNext },
+    relay: { state: RL, create: rlCreate, join: rlJoin, leave: rlLeave, handle: rlHandle, publish: rlPublish } };
+  startRound(true);
+})();
+</script>
+</body>
+</html>
