@@ -146,10 +146,10 @@
     <li><b>相邻</b>：走到共边的三角形</li>
     <li><b>对顶角跳</b>：跨过顶点走到对顶角那块——内块跨中心到正对面 <code>I(k+3)</code>，尖角跨凹角到相邻尖角 <code>U(k±1)</code></li>
     <li><b>连子延伸</b>：若与己方子连成一片，可走到连子任意成员旁边的空格</li>
-    <li><b>跳子</b>：跳过相邻的己方子，沿穿过中心的直线落到对面；若又被己方子挡住就继续跳（如 U0→I0→I3→U3）。落点若是对方子则<b>强吃</b>；没有落点则这步不成立</li>
+    <li><b>跳子</b>：在穿过中心的直线上，跳过相邻的己方子（可连续多枚），落在第一个空格；落在对方子上则<b>强吃</b>。线上任意一格都能起跳，向两端任一方向都行（如 I0 跳过 I3 到 U3、I3 跳过 I0 到 U0）。若跳过一串己方子后线外没有落点，则这步不成立</li>
   </ul>
   <h3>禁手</h3>
-  <p>同一枚子走完后，它的下一步不能走回刚刚离开的那一格，防止反复横跳。</p>
+  <p>这枚子走完后，在<b>该玩家的下一步</b>不能把它走回刚离开的那一格。玩家走完下一步后此限制自动解除（下下步就可以走回来）。</p>
   <h3>吃子</h3>
   <ul>
     <li>落点可以是空格，或对方棋子（需满足吃子条件）</li>
@@ -163,7 +163,7 @@
     <li>一方棋子被吃光：对方 <b>3 分</b>，败方 0 分</li>
     <li>子数相等：胜者 <b>3 分</b>，负者 0 分</li>
     <li>子数不等（中途吃子造成）：多子方先到 → 多子方 3 分、少子方 0 分；少子方先到 → 少子方得<b>剩余子数</b>的分，多子方仍得 3 分</li>
-    <li>累计小局积分，先到 <b>5 分</b>者赢下整场</li>
+    <li>累计小局积分，先到 <b>5 分</b>者赢下整场；最终比分相同则显示<b>平局</b></li>
   </ul>
   <p style="color:#6e7688">跳子只存在于穿过中心的 3 条线：U0-I0-I3-U3、U1-I1-I4-U4、U2-I2-I5-U5；由尖角一侧起跳，其余方向会跳出棋盘。</p>
 </dialog>
@@ -312,7 +312,8 @@
 
   /* 跳子线路：穿过中心的三条直线，每条 4 格
      U0-I0-I3-U3 / U1-I1-I4-U4 / U2-I2-I5-U5
-     只有尖角能起跳（跳过相邻中心块，射线穿中心到对面）       */
+     线上任意一格都能起跳（向两端任一方向），跳过连续的己方子，
+     落在第一个空格或强吃对方子 */
   function laneOf(cellId) {
     const k = +cellId.slice(1);
     const o = (k + 3) % 6;
@@ -321,7 +322,10 @@
 
   function genMoves(board, player, ban) {
     const out = [], seen = new Set();
-    const blocked = (from, to) => !!(ban && ban[from] === to);
+    const blocked = (from, to) => {
+      const b = ban && ban[player];
+      return !!(b && b.from === from && b.to === to);
+    };
     const add = (from, to, kind, force) => {
       if (to === from || blocked(from, to)) return;
       const v = board[to];
@@ -345,17 +349,17 @@
       if (g.length > 1) {
         for (const member of g) for (const t of ADJ[member]) add(from, t, "grp");
       }
-      // 跳子：连续跳过同一条线上一串己方子，落在第一个空格或强吃对方子
-      if (c.kind === "outer") {
-        const lane = laneOf(from);
-        if (board[lane[1]] === player) {
-          for (let i = 2; i < lane.length; i++) {
-            const t = lane[i];
-            if (board[t] === player) continue;
-            add(from, t, "jump", true);
-            break;
-          }
-        }
+      // 跳子：沿跳子线向两端，跳过相邻的己方子（可连续），落在第一个空格或强吃对方子
+      const lane = laneOf(from);
+      const idx = lane.indexOf(from);
+      for (const dir of [-1, 1]) {
+        let i = idx + dir;
+        if (i < 0 || i >= lane.length) continue;
+        if (board[lane[i]] !== player) continue;   // 第一个格必须是自己子（被跳过的子）
+        i += dir;
+        while (i >= 0 && i < lane.length && board[lane[i]] === player) i += dir;
+        if (i < 0 || i >= lane.length) continue;   // 没有落点
+        add(from, lane[i], "jump", true);
       }
     }
     return out;
@@ -418,11 +422,11 @@
     return s;
   }
 
-  function nextBan(ban, m) {
+  /* 禁手：只禁该玩家"下一步"不能把这枚子走回原格；玩家走完下一步即解除。
+     ban[玩家] = { from: 现在位置, to: 上一步来的格子 } */
+  function nextBan(ban, m, player) {
     const nb = Object.assign({}, ban || {});
-    delete nb[m.from];
-    if (m.cap) delete nb[m.to];
-    nb[m.to] = m.from;
+    nb[player] = { from: m.to, to: m.from };
     return nb;
   }
 
@@ -456,7 +460,7 @@
       if (!ms.length) return evaluate(b, p);
       let v = -Infinity;
       for (const m of ms) {
-        const s = -search(applyMove(b, m), o, d - 1, -beta, -alpha, nextBan(bn, m));
+        const s = -search(applyMove(b, m), o, d - 1, -beta, -alpha, nextBan(bn, m, p));
         if (s > v) v = s;
         if (v > alpha) alpha = v;
         if (alpha >= beta) break;
@@ -468,7 +472,7 @@
     if (!ms.length) return null;
     let best = null, bestv = -Infinity, alpha = -Infinity;
     for (const m of ms) {
-      let s = -search(applyMove(board, m), other(player), depth - 1, -Infinity, -alpha, nextBan(ban, m));
+      let s = -search(applyMove(board, m), other(player), depth - 1, -Infinity, -alpha, nextBan(ban, m, player));
       if (s > bestv) { bestv = s; best = m; }
       if (s > alpha) alpha = s;
     }
@@ -663,7 +667,7 @@
     });
     const mover = G.turn;
     G.board = X.applyMove(G.board, m);
-    G.ban = X.nextBan(G.ban, m);
+    G.ban = X.nextBan(G.ban, m, mover);
     G.last = m.to;
     G.sel = null;
     G.turn = mover === 1 ? 2 : 1;
@@ -753,9 +757,14 @@
 
     // 小局不判输赢，只报"谁先到"；达到目标分才宣布整场胜负
     if (matchOver) {
-      const champ = score[0] > score[1] ? 1 : 2;
-      $("otext").textContent = sideName(champ) + " 赢下整场";
-      $("otext").style.color = sideColor(champ);
+      if (score[0] === score[1]) {
+        $("otext").textContent = "平 局";
+        $("otext").style.color = "var(--muted)";
+      } else {
+        const champ = score[0] > score[1] ? 1 : 2;
+        $("otext").textContent = sideName(champ) + " 赢下整场";
+        $("otext").style.color = sideColor(champ);
+      }
     } else {
       $("otext").textContent = sideName(winner) + (wipeout ? " 吃光对方" : " 先到");
       $("otext").style.color = sideColor(winner);
