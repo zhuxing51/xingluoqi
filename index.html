@@ -521,7 +521,7 @@
   const isNet = () => !!NET.room;
   const isLocalhost = () => ["localhost", "127.0.0.1", "::1", ""].includes(location.hostname);
 
-  /* 免服务器联机（ntfy.sh 公共中转）：不需要任何服务器 */
+  /* 免服务器联机（公共 ntfy 中转）：不需要任何服务器 */
   const RL = {
     mode: null, room: null, side: 0, es: null, ver: 0, players: 0, connected: false,
     needPub: false, alive: false, lastRx: 0
@@ -1014,8 +1014,9 @@
     netJoin(roomParam);
   }
 
-  /* ================= 免服务器联机（ntfy.sh 公共中转，走普通 HTTPS） ================= */
-  const RL_BASE = "https://ntfy.sh/";
+  /* ================= 免服务器联机（公共 ntfy 中转，走普通 HTTPS） =================
+     注意：ntfy.sh 拒绝跨域 POST（浏览器带 Origin 会 403），所以用允许跨域的公共实例 */
+  const RL_BASE = "https://ntfy.envs.net/";
   const RL_CHARS = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
   const rlTopicName = () => "xlq" + (RL.room || "");
 
@@ -1025,7 +1026,11 @@
         method: "POST",
         headers: { "Content-Type": "text/plain" },
         body: JSON.stringify(obj)
-      }).catch(() => {});
+      }).then(r => {
+        if (!r.ok) hint("中转发送失败（" + r.status + "），请刷新页面重试");
+      }).catch(() => {
+        hint("中转发送失败，请检查网络后重试");
+      });
     } catch (e) {}
   }
 
