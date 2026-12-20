@@ -521,10 +521,10 @@
   const isNet = () => !!NET.room;
   const isLocalhost = () => ["localhost", "127.0.0.1", "::1", ""].includes(location.hostname);
 
-  /* 免服务器联机（公共 ntfy 中转）：不需要任何服务器 */
+  /* 免服务器联机（多公共中转并行）：不需要任何服务器 */
   const RL = {
-    mode: null, room: null, side: 0, es: null, ver: 0, players: 0, connected: false,
-    needPub: false, alive: false, lastRx: 0
+    mode: null, room: null, side: 0, esList: [], ws: null, ver: 0, players: 0, connected: false,
+    needPub: false, alive: false, lastRx: 0, seen: new Set(), msgSeq: 0, openCount: 0
   };
   const isRelay = () => !!RL.mode;
 
@@ -1014,42 +1014,134 @@
     netJoin(roomParam);
   }
 
-  /* ================= 免服务器联机（公共 ntfy 中转，走普通 HTTPS） =================
-     注意：ntfy.sh 拒绝跨域 POST（浏览器带 Origin 会 403），所以用允许跨域的公共实例 */
-  const RL_BASE = "https://ntfy.envs.net/";
+  /* ================= 免服务器联机（多公共中转并行） =================
+     三个独立通道同时收发，任意一个通就能联机：
+       1) ntfy 实例 https://ntfy.envs.net/   （HTTPS + 跨域）
+       2) ntfy 实例 https://ntfy.mzte.de/    （HTTPS + 跨域）
+       3) MQTT over WebSocket: wss://broker.emqx.io:8084/mqtt
+     注意：ntfy.sh 拒绝跨域 POST（浏览器带 Origin 会 403），所以不用它 */
+  const RL_NTFY = ["https://ntfy.envs.net/", "https://ntfy.mzte.de/"];
+  const RL_MQTT_URL = "wss://broker.emqx.io:8084/mqtt";
   const RL_CHARS = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
   const rlTopicName = () => "xlq" + (RL.room || "");
+  const rlEnc = new TextEncoder(), rlDec = new TextDecoder();
+
+  /* MQTT 3.1.1 最小实现（QoS0） */
+  const rlStr = s => { const b = rlEnc.encode(s); return [b.length >> 8, b.length & 255, ...b]; };
+  const rlVar = n => { const o = []; do { let d = n % 128; n = Math.floor(n / 128); if (n > 0) d |= 0x80; o.push(d); } while (n > 0); return o; };
+  const rlFrame = (t, body) => new Uint8Array([t, ...rlVar(body.length), ...body]);
+  const rlConnectPkt = id => rlFrame(0x10, [...rlStr("MQTT"), 4, 0x02, 0, 60, ...rlStr(id)]);
+  const rlSubPkt = (pid, topic) => rlFrame(0x82, [pid >> 8, pid & 255, ...rlStr(topic), 0]);
+  const rlPubPkt = (topic, txt) => rlFrame(0x30, [...rlStr(topic), ...rlEnc.encode(txt)]);
+  function rlMqttParse(data) {
+    const u = new Uint8Array(data);
+    const type = u[0] >> 4;
+    let i = 1, len = 0, mul = 1, b;
+    do { b = u[i++]; len += (b & 127) * mul; mul *= 128; } while (b & 128);
+    if (type !== 3) return { type };
+    const body = u.subarray(i, i + len);
+    const tl = (body[0] << 8) | body[1];
+    return { type, payload: rlDec.decode(body.subarray(2 + tl)) };
+  }
 
   function rlSend(obj) {
-    try {
-      fetch(RL_BASE + rlTopicName(), {
-        method: "POST",
-        headers: { "Content-Type": "text/plain" },
-        body: JSON.stringify(obj)
-      }).then(r => {
-        if (!r.ok) hint("中转发送失败（" + r.status + "），请刷新页面重试");
-      }).catch(() => {
-        hint("中转发送失败，请检查网络后重试");
-      });
-    } catch (e) {}
+    // 每条消息带唯一 id，多通道会重复送达，接收端按 id 去重
+    const msg = Object.assign({}, obj, { mid: RL.side + "-" + (++RL.msgSeq) + "-" + Math.random().toString(36).slice(2, 6) });
+    const text = JSON.stringify(msg);
+    for (const base of RL_NTFY) {
+      try {
+        fetch(base + rlTopicName(), {
+          method: "POST", headers: { "Content-Type": "text/plain" }, body: text
+        }).catch(() => {});
+      } catch (e) {}
+    }
+    if (RL.ws && RL.ws.readyState === 1) {
+      try { RL.ws.send(rlPubPkt("xlq/" + RL.room, text)); } catch (e) {}
+    }
+  }
+
+  function rlOnMsg(obj) {
+    if (!obj || !obj.mid) return;
+    if (RL.seen.has(obj.mid)) return;
+    if (RL.seen.size > 400) RL.seen = new Set();
+    RL.seen.add(obj.mid);
+    if (obj.side === RL.side) return;
+    rlHandle(obj);
+  }
+
+  function rlCloseChannels() {
+    if (RL.esList) for (const es of RL.esList) { try { es.close(); } catch (e) {} }
+    RL.esList = [];
+    if (RL.ws) {
+      try { RL.ws.onclose = null; RL.ws.close(); } catch (e) {}
+    }
+    RL.ws = null;
+    RL.connected = false;
+    RL.openCount = 0;
   }
 
   function rlOpen(onReady) {
-    if (RL.es) { try { RL.es.close(); } catch (e) {} }
+    rlCloseChannels();
     RL.alive = true;
-    const es = new EventSource(RL_BASE + rlTopicName() + "/sse");
-    RL.es = es;
-    es.onopen = () => { RL.connected = true; onReady && onReady(); };
-    es.onmessage = ev => {
-      try {
-        const o = JSON.parse(ev.data);
-        if (o && o.event === "message" && o.message) rlHandle(JSON.parse(o.message));
-      } catch (e) {}
+    RL.seen = new Set();
+    RL.msgSeq = 0;
+    let readyFired = false;
+    const fire = () => {
+      RL.openCount = (RL.openCount || 0) + 1;
+      RL.connected = true;
+      if (!readyFired) { readyFired = true; onReady && onReady(); }
+      else if (RL.mode === "host") rlPublish();
+      if (RL.mode) rlInfo();
     };
-    es.onerror = () => {
-      RL.connected = false;
-      if (RL.alive && RL.mode) rlInfo("中转连接中断，正在自动重连…");
+    const lose = () => {
+      RL.openCount = Math.max(0, (RL.openCount || 0) - 1);
+      if (RL.openCount === 0) {
+        RL.connected = false;
+        if (RL.mode) rlInfo("中转连接中断，正在自动重连…");
+      }
     };
+
+    // 通道 1/2：ntfy（EventSource 自带自动重连）
+    RL.esList = RL_NTFY.map(base => {
+      const es = new EventSource(base + rlTopicName() + "/sse");
+      let opened = false;
+      es.onopen = () => { if (!opened) { opened = true; fire(); } };
+      es.onmessage = ev => {
+        try {
+          const o = JSON.parse(ev.data);
+          if (o && o.event === "message" && o.message) rlOnMsg(JSON.parse(o.message));
+        } catch (e) {}
+      };
+      es.onerror = () => { if (opened) { opened = false; lose(); } };
+      return es;
+    });
+
+    // 通道 3：MQTT over WebSocket（断了手动重连）
+    const openMqtt = () => {
+      if (!RL.alive || !RL.mode) return;
+      let ws;
+      try { ws = new WebSocket(RL_MQTT_URL, "mqtt"); } catch (e) { return; }
+      ws.binaryType = "arraybuffer";
+      RL.ws = ws;
+      let opened = false;
+      const id = "xlq" + Math.random().toString(36).slice(2, 10);
+      ws.onopen = () => { try { ws.send(rlConnectPkt(id)); } catch (e) {} };
+      ws.onmessage = ev => {
+        const p = rlMqttParse(ev.data);
+        if (p.type === 2) {
+          ws.send(rlSubPkt(1, "xlq/" + RL.room));
+          if (!opened) { opened = true; fire(); }
+        } else if (p.type === 3) {
+          try { rlOnMsg(JSON.parse(p.payload)); } catch (e) {}
+        }
+      };
+      ws.onclose = () => {
+        if (opened) { opened = false; lose(); }
+        if (RL.alive && RL.mode) setTimeout(openMqtt, 2500);
+      };
+      ws.onerror = () => {};
+    };
+    openMqtt();
   }
 
   function rlSnap() {
@@ -1167,8 +1259,7 @@
   function rlLeave() {
     RL.alive = false;
     RL.mode = null; RL.room = null; RL.players = 0; RL.connected = false;
-    try { if (RL.es) RL.es.close(); } catch (e) {}
-    RL.es = null;
+    rlCloseChannels();
     $("netHome").hidden = false;
     $("netRoom").hidden = true;
     $("dlgNet").close();
